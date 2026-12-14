@@ -24,7 +24,9 @@ This manual describes the whole application: where the input files come from, ho
    - 5.7 [Reading the results](#57-reading-the-results)
    - 5.8 [Graph options and what they show](#58-graph-options-and-what-they-show)
    - 5.9 [Batch export](#59-batch-export)
-   - 5.10 [Radar Profile tab](#510-radar-profile-tab)
+   - 5.10 [Find measurements (scan and filter)](#510-find-measurements-scan-and-filter)
+   - 5.11 [Heatmap tab](#511-heatmap-tab)
+   - 5.12 [Radar Profile tab](#512-radar-profile-tab)
 6. [Time-Series Analysis pages](#6-time-series-analysis-pages)
 7. [Excel → Parquet/HDF5 Converter](#7-excel--parquethdf5-converter)
 8. [Measurement dictionary](#8-measurement-dictionary)
@@ -199,7 +201,7 @@ Files from several experiments can be merged with `descriptive_merger_with_renam
 
 ## 5. Kinematics Longitudinal Analyzer
 
-The workflow follows the four tabs from left to right: **📂 Data → 🧪 Groups & Subjects → 🧮 Statistical Analysis → 🕸️ Radar Profile**.
+The workflow follows the five tabs from left to right: **📂 Data → 🧪 Groups & Subjects → 🧮 Statistical Analysis → 🔥 Heatmap → 🕸️ Radar Profile**.
 
 ### 5.1 Sidebar display settings
 
@@ -220,7 +222,7 @@ The workflow follows the four tabs from left to right: **📂 Data → 🧪 Grou
 
 ### 5.3 Groups & Subjects tab: variable extraction
 
-You must click **Extract variables** before the Statistical Analysis and Radar tabs can be used. There are two modes. The app pre-selects **Metadata columns** when the first sheet has text columns other than `Ids`.
+You must click **Extract variables** before the Statistical Analysis, Heatmap and Radar tabs can be used. There are two modes. The app pre-selects **Metadata columns** when the first sheet has text columns other than `Ids`.
 
 #### Mode A — Trial IDs (tags inside each ID)
 
@@ -308,7 +310,7 @@ Subjects that match no row form an **Unassigned** cohort, and a warning lists th
 
 ### 5.5 Statistical Analysis tab: data preparation and quality checks
 
-**Selections.** Choose the **sheet** (statistic), the **measurement**, the **groups** (2 groups for a two-group comparison, 3 or more for a multi-group analysis) and the **timepoints**. One timepoint gives a cross-sectional test; two or more give a longitudinal analysis.
+**Selections.** Choose the **sheet** (statistic), the **measurement** (narrow the list with *Find measurements*, section 5.10), the **groups** (2 groups for a two-group comparison, 3 or more for a multi-group analysis) and the **timepoints**. One timepoint gives a cross-sectional test; two or more give a longitudinal analysis.
 
 **Data preparation.** The selected measurement is joined to the group mapping. Values are converted to numbers, and empty values are removed. Trials are then averaged per **subject × group × timepoint**. Cohort, setup and sex are carried along when they exist.
 
@@ -528,7 +530,40 @@ The graph section reruns on its own, so changing a graph option does not recalcu
 - For the progression model, Log-transform follows the sheet type: on for SD/CV sheets.
 - **Primary outcomes:** select only the measurements you planned to test. The column `p_corr_all_measurements` adjusts the raw p-values with the chosen correction across **all comparisons of all selected measurements**. Fewer, pre-chosen outcomes give more power.
 
-### 5.10 Radar Profile tab
+### 5.10 Find measurements (scan and filter)
+
+The **Find measurements** panel sits above the **Measurement** picker of the Statistical Analysis tab. It narrows the list to the measurements worth reading.
+
+- **Name contains** works at once, for example `Hip`, `Left` or `Velocity`.
+- **🔎 Scan all measurements** runs the current analysis setup on **every measurement of the sheet**, in parallel. The setup is the groups, timepoints, test (or *Auto*), post-hoc test, correction, α and the progression options. With **Auto**, each measurement gets its own recommended test, as in Batch export.
+- p-values are corrected **within each measurement only**, as on the Multiple comparisons tab. Measurements stay independent of each other. To correct across measurements, use `p_corr_all_measurements` from Batch export.
+- A scan is kept for the session. If you change the sheet, groups, timepoints, excluded animals or the setup, scan again. Repeating a scan you already ran is instant.
+
+**Filters (after a scan).**
+
+| Filter | Keeps a measurement when… |
+| :--- | :--- |
+| Significant at ≥ N timepoints | at least N weeks have a significant comparison (default 1; 0 turns the filter off). With 3+ groups, a week counts when **any** pair is significant. With the progression model, N counts the significant level / rate effects. |
+| Significant at week | that week has a significant comparison (not for the progression model). |
+| Direction of significant results | 2 groups only: the reference group (first selected) is higher, or lower, than the other group at **every** significant week. |
+| Significant group effect (model) | the Group or Time × Group term of the Model effects table is significant (the level / rate terms for the progression model; the per-week ANOVA for 3+ groups at one timepoint). |
+
+The line under the panel shows how many measurements match. **Scan results** lists, for every measurement, the test used, the significant weeks, the direction, the group-effect p and the smallest adjusted p. When no measurement matches, the full list is shown and a warning appears.
+
+### 5.11 Heatmap tab
+
+The heatmap shows the size and direction of the difference between **two groups** for every measurement of **one sheet** at every week.
+
+- Select the sheet, the **Group of interest**, the group it is **Compared to**, the timepoints and the measurements. **⇄** swaps the two groups.
+- Each cell is **Hedges' g** = (group of interest − compared group) / pooled SD, multiplied by the small-sample correction J = 1 − 3 / (4(n₁ + n₂) − 9). It is computed on **per-animal means** (trials averaged first, as in the statistics).
+- **Blue = lower in the group of interest, red = higher.** The colours never change: swap the groups to read the heatmap the other way round.
+- Typical sizes: 0.2 small, 0.5 medium, 0.8 large. **Colour limit (± g)** (default 2) sets where the colour is darkest, so one very large effect does not wash out the others.
+- **Grey cells:** a group has fewer than 2 animals at that week, or no spread, so g cannot be computed.
+- **✱ Add significance stars** runs the scan of section 5.10 for these two groups and weeks, using the setup of the Statistical Analysis tab. Significant cells then show `*` to `****` (corrected within each measurement). A matching scan already run in the Statistical Analysis tab is reused without waiting. The progression model tests level and rate, not single weeks, so it gives no per-week stars.
+- Hover over a cell to see both group means, n and the adjusted p. **Download table (CSV)** saves g, n, means and p-values.
+- Hedges' g is descriptive and does not use the repeated-measures model. The stars come from the selected test.
+
+### 5.12 Radar Profile tab
 
 The radar chart shows a multivariate "fingerprint" of each group at **one timepoint**.
 

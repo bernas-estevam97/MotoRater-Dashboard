@@ -13,6 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 from joblib import Parallel, delayed
 from statsmodels.tools.sm_exceptions import ConvergenceWarning
@@ -321,27 +322,44 @@ def render_plot_section(final_df, comparisons, color_map, plot_metric, timepoint
     st.plotly_chart(fig, width=screen_width(plot_width))  # "stretch" overrides the layout width
 
 
+def metric_stats(metric, df_sheet, mapping, group_order, test, posthoc, correction, alpha, gee_family, gee_cov,
+                 log_y=False, adjust_sex=False, cov=None):
+    """Statistics of one measurement, shared by Batch export and the measurement scan.
+    Returns (subject-level frame, run_analysis result or None when it cannot run)."""
+    loop = build_final_df(df_sheet, mapping, metric, group_order, cov)
+    if loop.empty or loop['Group'].nunique() < 2:
+        return loop, None
+    # Log needs positive values; a metric that crosses zero is analysed on the raw scale.
+    log_y = log_y and bool((loop['_metric_'] > 0).all())
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return loop, se.run_analysis(loop, test, posthoc, correction, alpha, gee_family, gee_cov, metric,
+                                         log_y=log_y, adjust_sex=adjust_sex)
+    except Exception:
+        return loop, None
+
+
+def scan_metric_job(metric, *args):
+    """Worker for the measurement scan: only what the filter and heatmap need (small to send back)."""
+    _, res = metric_stats(metric, *args)
+    if res is None:
+        return metric, None
+    return metric, {k: res[k] for k in ('test', 'error', 'comparisons', 'omnibus')}
+
+
 def render_single_metric_job(metric, df_sheet, mapping, timepoints, group_order, color_map,
                              plot_width, plot_height, test, posthoc, correction, alpha, gee_family, gee_cov,
                              log_y=False, adjust_sex=False, cov=None):
     """Headless Matplotlib PNG renderer + statistics for one measurement (runs in a worker process)."""
-    loop = build_final_df(df_sheet, mapping, metric, group_order, cov)
-    if loop.empty or loop['Group'].nunique() < 2:
+    loop, res = metric_stats(metric, df_sheet, mapping, group_order, test, posthoc, correction, alpha,
+                             gee_family, gee_cov, log_y, adjust_sex, cov)
+    if res is None and (loop.empty or loop['Group'].nunique() < 2):
         return None, None, None
-    # Log needs positive values; a metric that crosses zero is analysed on the raw scale.
-    log_y = log_y and bool((loop['_metric_'] > 0).all())
-
-    trend = None
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            res = se.run_analysis(loop, test, posthoc, correction, alpha, gee_family, gee_cov, metric, log_y=log_y,
-                                  adjust_sex=adjust_sex)
-        comps = res['comparisons'] if res['error'] is None else pd.DataFrame()
-        stats_rows = comps.assign(Measurement=metric, Test=se.label(res['test'])) if not comps.empty else None
-        trend = res['details'].get('trend')
-    except Exception:
-        comps, stats_rows = pd.DataFrame(), None
+    ok = res is not None and res['error'] is None
+    comps = res['comparisons'] if ok else pd.DataFrame()
+    stats_rows = comps.assign(Measurement=metric, Test=se.label(res['test'])) if not comps.empty else None
+    trend = res['details'].get('trend') if ok else None
 
     summary = (loop.groupby(['Group', TP], observed=True)[metric].agg(['mean', 'sem']).reset_index()
                .rename(columns={'mean': metric, 'sem': 'SEM'}).sort_values(TP))
@@ -412,6 +430,102 @@ def highlight_significant(row):
 
 
 # ---------------------------------------------------------------------------
+# Measurement scan (every measurement of a sheet; feeds the filter and the heatmap stars)
+# ---------------------------------------------------------------------------
+def covariate_frame(choice):
+    """'Sheet → column' from the Covariate picker -> DataFrame ['Ids', se.COV], or None."""
+    if not choice or ' → ' not in str(choice):
+        return None
+    sheet, col = choice.split(' → ', 1)
+    if sheet not in data_dict or col not in data_dict[sheet]:
+        return None
+    return pd.DataFrame({'Ids': data_dict[sheet]['Ids'], se.COV: pd.to_numeric(data_dict[sheet][col], errors='coerce')})
+
+
+def scan_setup(n_groups, n_timepoints):
+    """The Statistical Analysis setup, read from its widgets' state so the scan follows it even
+    before those widgets are drawn. A test that does not fit this design falls back to Auto."""
+    ss = st.session_state
+    test = ss.get('stat_test', 'auto')
+    if test != 'auto' and test not in se.available_tests(n_groups, n_timepoints):
+        test = 'auto'
+    prog, gee = test == 'progression', test == 'gee'
+    posthoc = 'auto'
+    if test != 'auto':
+        # Canonical value, so 'auto' and its resolved post-hoc give the same scan.
+        opts = se.available_posthocs(test)
+        posthoc = ss.get(f'stat_posthoc_{test}', opts[0])
+        posthoc = posthoc if posthoc in opts else opts[0]
+    return {'test': test, 'posthoc': posthoc,
+            'correction': ss.get('stat_correction', se.DEFAULT_CORRECTION), 'alpha': ss.get('stat_alpha', 0.05),
+            'gee_family': ss.get('gee_family', 'auto') if gee else 'auto',
+            'gee_cov': ss.get('gee_cov', 'auto') if gee else 'auto',
+            'adjust_sex': bool(ss.get('adjust_sex')) if prog else False,
+            'cov': ss.get('prog_cov', 'None') if prog else 'None'}
+
+
+def scan_signature(sheet, mapping, groups, timepoints, setup):
+    """Same data, animals, groups, weeks and setup = same scan. Two groups are order-free:
+    swapping them changes no p-value."""
+    grp = tuple(sorted(groups)) if len(groups) == 2 else tuple(groups)
+    animals = int(pd.util.hash_pandas_object(mapping.astype(str), index=False).sum())
+    return (data_key, sheet, animals, grp, tuple(sorted(timepoints)), tuple(sorted(setup.items())))
+
+
+def run_scan(sig, sheet, mapping, groups, setup):
+    """Analyse every measurement of the sheet in parallel (as Batch export) and keep the result."""
+    df_sheet = data_dict[sheet]
+    metrics = metric_columns(df_sheet)
+    log_y = setup['test'] == 'progression' and is_variability_sheet(sheet)
+    jobs = (delayed(scan_metric_job)(m, df_sheet, mapping, list(groups), setup['test'], setup['posthoc'],
+                                     setup['correction'], setup['alpha'], setup['gee_family'], setup['gee_cov'],
+                                     log_y, setup['adjust_sex'], covariate_frame(setup['cov']))
+            for m in metrics)
+    progress = st.progress(0.0, text="Scanning measurements...")
+    out = {}
+    for i, (m, r) in enumerate(Parallel(n_jobs=-1, backend="loky", return_as="generator")(jobs)):
+        out[m] = r
+        progress.progress((i + 1) / len(metrics), text=f"Scanned {i + 1} / {len(metrics)} measurements")
+    progress.empty()
+    st.session_state.setdefault('scans', {})[sig] = out
+    return out
+
+
+def summarize_scan(scan, reference):
+    """One row per measurement. 'Significant at' = weeks with any significant pair (or the progression
+    model's level / rate effects). Direction compares the reference group with the other (2 groups)."""
+    rows = []
+    for metric, r in scan.items():
+        row = {'Measurement': metric, 'Test': '', 'Significant at': (), 'N significant': 0, 'Direction': '',
+               'Group effect p': np.nan, 'Smallest adjusted p': np.nan}
+        if r is None or r['error']:
+            row['Test'] = "failed"
+            rows.append(row)
+            continue
+        comps = r['comparisons']
+        row['Test'] = se.label(r['test'])
+        row['Group effect p'] = se.group_effect_p(r['omnibus'])
+        if not comps.empty:
+            row['Smallest adjusted p'] = comps['p_corr'].min()
+            sig = comps[comps['Significant']]
+            unit = TP if TP in comps else 'Effect'
+            row['Significant at'] = tuple(sorted(sig[unit].unique())) if unit in sig else ()
+            row['N significant'] = len(row['Significant at'])
+            pairs = comps[['Group A', 'Group B']].drop_duplicates()
+            if len(pairs) == 1 and not sig.empty:
+                # Difference is B − A; flip it when the stored order has the reference as B.
+                ref_minus_other = np.where(sig['Group A'] == reference, -1, 1) * sig['Difference (B − A)']
+                row['Direction'] = ('higher' if (ref_minus_other > 0).all() else
+                                    'lower' if (ref_minus_other < 0).all() else 'mixed')
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def fmt_where(v):
+    return ", ".join(f"{x:g}" if isinstance(x, (int, float, np.floating)) else str(x) for x in v)
+
+
+# ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
 st.title("🐁 Kinematics Longitudinal Analyzer")
@@ -431,7 +545,7 @@ if st.session_state.get('uploaded_filename') != file_key:
     st.session_state.data_dict = load_data(file_bytes, uploaded_file.name)
     st.session_state.uploaded_filename = file_key
     for key in ('mapping_df', 'group_definitions_final', 'exclude_subjects_ui', 'exclude_sessions_ui',
-                'meta_cfg', 'meta_cols'):
+                'meta_cfg', 'meta_cols', 'scans'):
         st.session_state.pop(key, None)
 
 raw_data_dict = st.session_state.data_dict
@@ -471,11 +585,12 @@ data_base = add_lr_means(convert_units(raw_data_dict, file_key, distance_unit),
                          f"{file_key}:{distance_unit}", lr_means)
 # Metadata mode: every sheet gets a subject|timepoint row key in 'Ids' (set when variables are extracted).
 meta_cfg = st.session_state.get('meta_cfg') or {}
-data_dict = with_row_keys(data_base, f"{file_key}:{distance_unit}:{lr_means}",
+data_key = f"{file_key}:{distance_unit}:{lr_means}"
+data_dict = with_row_keys(data_base, data_key,
                           tuple((k, meta_cfg[k]) for k in ('subject', 'timepoint') if k in meta_cfg))
 
-tab_data, tab_groups, tab_stats, tab_radar = st.tabs([
-    "📂 Data", "🧪 Groups & Subjects", "🧮 Statistical Analysis", "🕸️ Radar Profile"])
+tab_data, tab_groups, tab_stats, tab_heat, tab_radar = st.tabs([
+    "📂 Data", "🧪 Groups & Subjects", "🧮 Statistical Analysis", "🔥 Heatmap", "🕸️ Radar Profile"])
 
 # --- TAB: DATA ---
 with tab_data:
@@ -700,6 +815,91 @@ with tab_groups:
                     st.dataframe(no_tp[['Ids', 'Group']].drop_duplicates(), width='stretch', hide_index=True)
 
 # --- TAB: STATISTICAL ANALYSIS ---
+def keep_valid(key, options, default):
+    """Reset a widget's stored value when its options changed and no longer contain it."""
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default
+
+
+def measurement_filter(sheet, metrics, mapping, groups, tps):
+    """'Find measurements' panel: name search, plus filters on a scan of every measurement.
+    Returns the measurements to offer in the Measurement picker."""
+    if not metrics:
+        return []
+    setup = scan_setup(len(groups), len(tps))
+    sig = scan_signature(sheet, mapping, groups, tps, setup)
+    scans = st.session_state.get('scans', {})
+    scan = scans.get(sig)
+    ref = groups[0]
+    with st.container(border=True):
+        st.markdown("#### Find measurements")
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        name = c1.text_input("Name contains", key="flt_name", placeholder="e.g. Hip, Left, Velocity")
+        if scan is None:
+            slot = c2.empty()   # cleared after scanning, so the button disappears in the same run
+            if slot.button("🔎 Scan all measurements", key="scan_btn", width='stretch',
+                           help="Runs the current Analysis setup on every measurement of this sheet, so you can "
+                                "filter by significance. p-values are corrected within each measurement."):
+                slot.empty()
+                scan = run_scan(sig, sheet, mapping, groups, setup)
+            elif any(k[:2] == (data_key, sheet) for k in scans):
+                st.caption("Sheet, groups, timepoints, excluded animals or the Analysis setup changed since the "
+                           "last scan of this sheet — scan again to filter by significance.")
+            else:
+                st.caption("Scan to filter by significance (number of significant timepoints, week, direction, "
+                           "model effect).")
+
+        keep = [m for m in metrics if name.strip().lower() in str(m).lower()]
+        if scan is not None:
+            summ = summarize_scan(scan, ref)
+            by_week = any(r and not r['comparisons'].empty and TP in r['comparisons'] for r in scan.values())
+            f1, f2, f3, f4 = st.columns(4, vertical_alignment="bottom")
+            n_min = f1.number_input(f"Significant at ≥ N {'timepoints' if by_week else 'effects (level / rate)'}",
+                                    min_value=0, value=1, step=1, key="flt_min_sig",
+                                    help="0 = no significance filter.")
+            weeks = ["Any"] + list(tps)
+            keep_valid('flt_week', weeks, "Any")
+            week = f2.selectbox("Significant at week", weeks, key="flt_week", disabled=not by_week,
+                                format_func=lambda w: w if w == "Any" else f"{w:g}")
+            direction = f3.selectbox("Direction of significant results", ["Any", "higher", "lower"],
+                                     key="flt_direction", disabled=len(groups) != 2,
+                                     format_func=lambda d: d if d == "Any" else f"{ref} {d}",
+                                     help="Two groups only: is the reference group higher or lower than the other "
+                                          "at every significant timepoint?")
+            model = f4.checkbox("Significant group effect (model)", key="flt_model",
+                                help="Group or Time × Group term of the omnibus / model table (Model effects tab). "
+                                     "Not available for a direct two-group comparison.")
+            hit = summ[summ['N significant'] >= n_min]
+            if by_week and week != "Any":
+                hit = hit[hit['Significant at'].apply(lambda w: week in w)]
+            if len(groups) == 2 and direction != "Any":
+                hit = hit[hit['Direction'] == direction]
+            if model:
+                hit = hit[hit['Group effect p'] < setup['alpha']]
+            keep = [m for m in keep if m in set(hit['Measurement'])]
+
+            n_any = int((summ['N significant'] > 0).sum())
+            with st.expander(f"Scan results — {n_any} of {len(summ)} measurements with a significant result",
+                             expanded=False):
+                show = summ.assign(**{
+                    'Significant at': summ['Significant at'].map(fmt_where),
+                    'Direction': summ['Direction'].map(lambda d: f"{ref} {d}" if d else ""),
+                    'Group effect p': summ['Group effect p'].map(se.fmt_p),
+                    'Smallest adjusted p': summ['Smallest adjusted p'].map(se.fmt_p)})
+                st.dataframe(show.sort_values('N significant', ascending=False, kind='stable'),
+                             width='stretch', hide_index=True)
+                failed = int((summ['Test'] == "failed").sum())
+                st.caption(f"{'Auto (recommended test per measurement)' if setup['test'] == 'auto' else se.label(setup['test'])}"
+                           f" · {setup['correction']} within each measurement · α = {setup['alpha']}"
+                           + (f" · {failed} measurement(s) could not be analysed" if failed else ""))
+
+        if not keep:
+            st.warning("No measurement matches these filters — showing all of them.")
+            keep = list(metrics)
+        st.caption(f"**{len(keep)} of {len(metrics)}** measurements match.")
+    return keep
+
+
 def analysis_tab():
     if 'mapping_df' not in st.session_state:
         st.info("Go to **Groups & Subjects** and click **Extract variables** first.")
@@ -708,13 +908,10 @@ def analysis_tab():
     all_groups = sorted(g for g in mapping_df['Group'].unique() if g != "Unknown")
     all_timepoints = sorted(mapping_df[TP].dropna().unique())
 
-    s1, s2 = st.columns(2)
+    s1, g1, g2 = st.columns(3)
     plot_sheet = s1.selectbox("Statistic (sheet)", sheet_names, key="plot_sheet")
     df_to_plot = data_dict[plot_sheet]
     numeric_cols = metric_columns(df_to_plot)
-    plot_metric = s2.selectbox("Measurement", numeric_cols, key="plot_metric_select")
-
-    g1, g2 = st.columns(2)
     selected_groups = g1.multiselect(
         "Groups (first selected = reference group)", all_groups,
         default=all_groups[:2], key="plot_groups_multiselect",
@@ -731,6 +928,12 @@ def analysis_tab():
         return
 
     mapping_filtered = mapping_df[mapping_df['Group'].isin(selected_groups) & mapping_df[TP].isin(selected_tps)]
+    options = measurement_filter(plot_sheet, numeric_cols, mapping_filtered, selected_groups, selected_tps)
+    if not options:
+        st.warning(f"No measurements found in **{plot_sheet}**.")
+        return
+    keep_valid('plot_metric_select', options, options[0])
+    plot_metric = st.selectbox("Measurement", options, key="plot_metric_select")
     final_df = build_final_df(df_to_plot, mapping_filtered, plot_metric, selected_groups)
     if final_df.empty or final_df['Group'].nunique() < 2:
         st.error("No numeric data for this measurement in at least two of the selected groups.")
@@ -831,15 +1034,13 @@ def analysis_tab():
                 "Adjust for sex", value=False, disabled=not has_sex, key="adjust_sex",
                 help="Adds sex as a covariate, so you can compare e.g. WT vs TG with both sexes pooled instead of "
                      "splitting into 4 groups. Needs sex information and both sexes in the selection.") and has_sex
-            cov_map = {f"{s} → {c}": (s, c) for s in sheet_names for c in metric_columns(data_dict[s])}
+            cov_opts = [f"{s} → {c}" for s in sheet_names for c in metric_columns(data_dict[s])]
             cov_choice = q2.selectbox(
-                "Covariate (optional)", ["None"] + list(cov_map), key="prog_cov",
+                "Covariate (optional)", ["None"] + cov_opts, key="prog_cov",
                 help="E.g. walking speed or run duration: removes its influence from the group comparison. "
                      "Avoid covariates the genotype itself changes (that would remove part of the real effect).")
-            if cov_choice in cov_map:
-                cs, cc = cov_map[cov_choice]
-                cov_df = pd.DataFrame({'Ids': data_dict[cs]['Ids'],
-                                       se.COV: pd.to_numeric(data_dict[cs][cc], errors='coerce')})
+            cov_df = covariate_frame(cov_choice)
+            if cov_df is not None:
                 model_df = build_final_df(df_to_plot, mapping_filtered, plot_metric, selected_groups, cov_df)
             p1, p2 = st.columns([1, 2])
             log_y = p1.checkbox(
@@ -983,6 +1184,135 @@ def analysis_tab():
 
 with tab_stats:
     analysis_tab()
+
+
+# --- TAB: HEATMAP ---
+def hedges_table(df_sheet, mapping, metrics, interest, compared, tps):
+    """Hedges' g (interest − compared) per measurement × week, on per-animal means (trials averaged
+    first, as in the statistics). Every measurement × week appears; g is NaN when a group has < 2 animals."""
+    vals = df_sheet[['Ids'] + metrics].astype({'Ids': str})
+    vals[metrics] = vals[metrics].apply(pd.to_numeric, errors='coerce')
+    long = (vals.merge(mapping[['Ids', 'Subject_ID', 'Group', TP]].astype({'Ids': str}), on='Ids')
+            .melt(id_vars=['Subject_ID', 'Group', TP], value_vars=metrics, var_name='Measurement', value_name='v')
+            .dropna(subset=['v']))
+    per_animal = long.groupby(['Measurement', TP, 'Group', 'Subject_ID'])['v'].mean()
+    agg = per_animal.groupby(['Measurement', TP, 'Group']).agg(['mean', 'var', 'count']).unstack('Group')
+    grid = pd.MultiIndex.from_product([metrics, sorted(tps)], names=['Measurement', TP])
+    agg = agg.reindex(index=grid,
+                      columns=pd.MultiIndex.from_product([['mean', 'var', 'count'], [interest, compared]]))
+    a, b = (lambda s: agg[(s, interest)]), (lambda s: agg[(s, compared)])
+    na, nb = a('count').fillna(0).astype(int), b('count').fillna(0).astype(int)
+    return pd.DataFrame({"Hedges' g": se.hedges_g(a('mean'), a('var'), na, b('mean'), b('var'), nb),
+                         f"n {interest}": na, f"n {compared}": nb,
+                         f"Mean {interest}": a('mean'), f"Mean {compared}": b('mean')}, index=grid).reset_index()
+
+
+def _swap_heatmap_groups():
+    ss = st.session_state
+    ss.hm_interest, ss.hm_compared = ss.hm_compared, ss.hm_interest
+
+
+def heatmap_tab():
+    if 'mapping_df' not in st.session_state:
+        st.info("Go to **Groups & Subjects** and click **Extract variables** first.")
+        return
+    mapping_df = active_mapping()
+    groups = sorted(g for g in mapping_df['Group'].unique() if g != "Unknown")
+    all_tps = sorted(mapping_df[TP].dropna().unique())
+    if len(groups) < 2:
+        st.info("At least 2 groups are needed.")
+        return
+    st.caption("Each cell: **Hedges' g** = (group of interest − compared group) / pooled SD, small-sample "
+               "corrected, on per-animal means at that week. **Blue = lower in the group of interest**, red = higher. "
+               "Swap the groups to read it the other way round.")
+
+    h1, h2, h3, h4 = st.columns([3, 3, 0.6, 3], vertical_alignment="bottom")
+    sheet = h1.selectbox("Statistic (sheet)", sheet_names, key="hm_sheet")
+    keep_valid('hm_interest', groups, groups[0])
+    keep_valid('hm_compared', groups, groups[1])
+    interest = h2.selectbox("Group of interest", groups, key="hm_interest")
+    h3.button("⇄", key="hm_swap", on_click=_swap_heatmap_groups, help="Swap the two groups", width='stretch')
+    compared = h4.selectbox("Compared to", groups, key="hm_compared")
+    if interest == compared:
+        st.warning("Pick two different groups.")
+        return
+
+    t1, t2 = st.columns([3, 1])
+    tps = t1.multiselect("Timepoints (weeks)", all_tps, default=all_tps, key="hm_tps")
+    cap = t2.slider("Colour limit (± g)", 0.5, 5.0, 2.0, 0.25, key="hm_cap",
+                    help="Cells beyond ± this value get the darkest colour, so one huge effect does not wash out "
+                         "the others. 0.2 / 0.5 / 0.8 are the usual small / medium / large effects.")
+    df_h = data_dict[sheet]
+    all_metrics = metric_columns(df_h)
+    metrics = st.multiselect("Measurements", all_metrics, default=all_metrics,
+                             key=f"hm_metrics_{sheet}_{lr_means}")  # options change with sheet / L-R toggle
+    if not tps or not metrics:
+        st.info("Select at least one timepoint and one measurement.")
+        return
+
+    pair = [compared, interest]   # compared = Group A, so the statistics' B − A = interest − compared
+    mapping_h = mapping_df[mapping_df['Group'].isin(pair) & mapping_df[TP].isin(tps)]
+    table = hedges_table(df_h, mapping_h, metrics, interest, compared, tps)
+
+    setup = scan_setup(2, len(tps))
+    sig = scan_signature(sheet, mapping_h, pair, tps, setup)
+    scan = st.session_state.get('scans', {}).get(sig)
+    b1, b2 = st.columns([1.5, 3], vertical_alignment="center")
+    slot = b1.empty()
+    if scan is None and slot.button(
+            "✱ Add significance stars", key="hm_stars_btn",
+            help="Runs the Statistical Analysis setup on every measurement of this sheet for these two groups and "
+                 "weeks (p-values corrected within each measurement). Shared with Find measurements."):
+        slot.empty()
+        scan = run_scan(sig, sheet, mapping_h, pair, setup)
+    if scan is not None:
+        parts = [r['comparisons'][[TP, 'p_corr', 'Significant', 'Summary']].assign(Measurement=m)
+                 for m, r in scan.items() if r and not r['error'] and TP in r['comparisons']]
+        if parts:
+            table = table.merge(pd.concat(parts, ignore_index=True), on=['Measurement', TP], how='left')
+            b2.caption(f"Stars: {'Auto (recommended test per measurement)' if setup['test'] == 'auto' else se.label(setup['test'])}"
+                       f" · {setup['correction']} within each measurement · α = {setup['alpha']}. "
+                       "Change the setup in **Statistical Analysis**.")
+        else:
+            b2.info("No per-week tests to show: the progression model tests level and rate over all weeks. "
+                    "Pick another test in Statistical Analysis for per-week stars.")
+    has_p = 'p_corr' in table
+    if not has_p:
+        b2.caption("Cells show effect sizes only. Add stars to mark significant weeks.")
+
+    g = table["Hedges' g"]
+    star = (np.where(table['Significant'].eq(True), " " + table['Summary'].astype(str), "") if has_p else "")
+    table['_text'] = np.where(g.notna(), g.map(lambda v: f"{v:.2f}") + star, "")
+
+    def grid(col):
+        return table.pivot(index='Measurement', columns=TP, values=col).reindex(index=metrics, columns=sorted(tps))
+
+    z = grid("Hedges' g")
+    custom = np.dstack([grid(c).to_numpy(dtype=float) for c in
+                        (f"n {interest}", f"n {compared}", f"Mean {interest}", f"Mean {compared}",
+                         'p_corr' if has_p else "Hedges' g")])
+    fig = go.Figure(go.Heatmap(
+        z=z.to_numpy(dtype=float), x=[f"{t:g}" for t in z.columns], y=[str(m) for m in z.index],
+        zmin=-cap, zmax=cap, colorscale='RdBu_r', xgap=1, ygap=1,
+        text=grid('_text').to_numpy(), texttemplate='%{text}', customdata=custom,
+        colorbar=dict(title="Hedges' g"),
+        hovertemplate=(f"<b>%{{y}}</b><br>Week %{{x}}<br>Hedges' g = %{{z:.2f}}<br>"
+                       f"{interest}: mean %{{customdata[2]:.4g}} (n = %{{customdata[0]}})<br>"
+                       f"{compared}: mean %{{customdata[3]:.4g}} (n = %{{customdata[1]}})"
+                       + ("<br>adjusted p = %{customdata[4]:.4g}" if has_p else "") + "<extra></extra>")))
+    fig.update_layout(
+        title=f"Hedges' g — {interest} vs {compared} ({sheet}) · blue = lower in {interest}",
+        width=plot_width, height=max(400, 26 * len(metrics) + 160), plot_bgcolor="#d9d9d9",
+        xaxis=dict(title="Timepoint (weeks)", type='category'), yaxis=dict(autorange='reversed'),
+        margin=dict(t=70))
+    st.plotly_chart(fig, width=screen_width(plot_width))
+    st.caption("Grey cells: fewer than 2 animals in a group at that week (or no spread), so g cannot be computed.")
+    st.download_button("Download table (CSV)", table.drop(columns='_text').to_csv(index=False).encode(),
+                       file_name=f"hedges_g_{interest}_vs_{compared}_{sheet}.csv", mime="text/csv")
+
+
+with tab_heat:
+    heatmap_tab()
 
 # --- TAB: RADAR ---
 with tab_radar:
