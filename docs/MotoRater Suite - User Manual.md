@@ -157,7 +157,7 @@ Each `*_processed.xlsx` file is processed in its own process. Files that already
 
 This script reads the summary rows of every `*filtered.xlsx` file in a folder and writes `<EXPERIMENT>_descriptive_statistics.xlsx`:
 
-- One sheet per statistic: **Mean, Std, Median, Min, Max, Max_Normalized_Mean, CV**, plus a **Time Duration** sheet.
+- One sheet per statistic: **Mean, Median, Std, IQR, P5-P95 Range, Min, Max**, plus a **Time Duration** sheet. Older files have `Max_Normalized_Mean` and `CV` instead of `IQR` and `P5-P95 Range`; they still load.
 - One row per file. The first column, `Ids`, is the file name up to `_out` (for example `2199_1R_44W_FOOTPRINT_WT_F`).
 - **Optional trial grouping:** if you answer *yes*, a 1- or 2-digit trial number between underscores (`_1`, `_02`) is removed from the ID. Rows with the same remaining ID are then averaged. This requires that all trials of a session have the same base name.
 
@@ -178,7 +178,7 @@ Files from several experiments can be merged with `descriptive_merger_with_renam
 
 **Required structure.**
 
-- Each sheet holds **one summary statistic** (Mean, Median, Std, CV, …) with **one row per trial or session** and one column per measurement.
+- Each sheet holds **one summary statistic** (Mean, Median, Std, IQR, …) with **one row per trial or session** and one column per measurement.
 - All sheets must use the same row identifiers. These are the `Ids` column in Trial-ID mode, or the subject and timepoint columns in Metadata mode.
 - Group, timepoint and sex are taken from the **first sheet** of the file.
 
@@ -325,7 +325,7 @@ Subjects that match no row form an **Unassigned** cohort, and a warning lists th
 
 **Automatic warnings for the measurement.**
 
-- **CV of a measurement that crosses zero.** On a variability sheet (a sheet name containing the word `std`, `sd`, `cv`, `var` or `variance`, for example `Std` or `Footprint_SD`; with underscores, only the part after the last `_` counts), negative values mean that the underlying measurement crosses zero. Examples are signed velocity or acceleration components and toe clearance. Their coefficient of variation is not meaningful; use the SD sheet.
+- **CV of a measurement that crosses zero.** On a variability sheet (a sheet name containing the word `std`, `sd`, `iqr`, `range`, `cv`, `var` or `variance`, for example `Std` or `Footprint_SD`; with underscores, only the part after the last `_` counts), negative values mean that the underlying measurement crosses zero. Examples are signed velocity or acceleration components and toe clearance. Their coefficient of variation is not meaningful; use the SD sheet.
 - **Left/right disagreement.** For an `(L/R mean)` measurement, the app compares the two sides. If the correlation is r < 0.5, or the means differ by more than 20 %, the sides probably do not measure the same thing (different camera, calibration or floor reference). Analyse each side separately.
 
 **Possible outlier sessions.** For each measurement the app calculates:
@@ -419,7 +419,7 @@ value ~ age × group + age²  [+ Setup] [+ Sex] [+ covariate]
 - **Setup:** a fixed effect for the camera-setup change. The reference is the setup recorded first, so the term reads *Setup: New*.
 - **Adjust for sex:** sex as a fixed effect. This lets you compare, for example, WT vs TG with both sexes pooled. It needs sex information and both sexes in the selection.
 - **Covariate:** any numeric column from any sheet (for example walking speed or Time Duration). It is standardised (reported per SD). Sessions without a value are left out, with a note. Do not use a covariate that the genotype itself changes; it would remove part of the real effect.
-- **Log-transform:** on by default for SD/CV sheets, and available only when all values are positive. Differences are then also reported as **% differences**, with % confidence intervals.
+- **Log-transform:** on by default for sheets that measure spread (Std, IQR, P5-P95 Range; also CV), and available only when all values are positive. Differences are then also reported as **% differences**, with % confidence intervals.
 - **Output:** two contrasts per group vs the reference: **Level difference at week c** (c = centre week) and **Rate difference per week**. The model's residual normality is checked after fitting and shown as a note.
 
 #### Post-hoc tests for single-timepoint analyses
@@ -527,7 +527,7 @@ The graph section reruns on its own, so changing a graph option does not recalcu
 **Rules.**
 
 - The export uses the current groups, timepoints, correction and α. With **Auto**, the recommended test is chosen **separately for each measurement**. With a specific test, that test is used for all measurements.
-- For the progression model, Log-transform follows the sheet type: on for SD/CV sheets.
+- For the progression model, Log-transform follows the sheet type: on for sheets that measure spread (Std, IQR, P5-P95 Range; also CV).
 - **Measurement groups:** the chips above the list limit it to one or more groups (section 8). The significance filters of *Find measurements* are not applied here on purpose: exporting only the significant measurements would make `p_corr_all_measurements` too lenient.
 - **Primary outcomes:** select only the measurements you planned to test. The column `p_corr_all_measurements` adjusts the raw p-values with the chosen correction across **all comparisons of all selected measurements**. Fewer, pre-chosen outcomes give more power.
 
@@ -711,8 +711,10 @@ Each sheet summarises the frames of one recording into one value per measurement
 | Std | Standard deviation over the frames (within-recording variability). |
 | Median | Median over the frames. |
 | Min / Max | Smallest / largest value. |
-| Max_Normalized_Mean | Mean of the values divided by the recording's maximum (0–1). |
-| CV | Std / Mean, as a ratio (not %). Not meaningful for measurements that cross zero. |
+| IQR | Interquartile range: 75th − 25th percentile of the frames. Spread of the middle half; not affected by extreme frames. |
+| P5-P95 Range | 95th − 5th percentile of the frames. Nearly the full range, without the most extreme frames. |
+| Max_Normalized_Mean (older files) | Mean of the values divided by the recording's maximum (0–1). |
+| CV (older files) | Std / Mean, as a ratio (not %). Not meaningful for measurements that cross zero. |
 | Time Duration | Duration of the movement window in seconds. Useful as a covariate (walking speed). |
 
 ---

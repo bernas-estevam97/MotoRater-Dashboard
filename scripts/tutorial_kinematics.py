@@ -15,7 +15,7 @@ st.markdown("""
         
         ## 📋 1. Prerequisites: Data Formatting
         **Supported file types**: Excel (`.xlsx`), HDF5 (`.h5`), single Parquet (`.parquet`), or a ZIP of Parquet
-        files. Each sheet holds one summary statistic (Mean, Median, Std, CV, …) with one row per trial or session.
+        files. Each sheet holds one summary statistic (Mean, Median, Std, IQR, …) with one row per trial or session.
         The app reads groups and timepoints in one of two ways:
 
         **A. Metadata columns (recommended).** The file has columns such as `Ids` (animal), `Experimental Group`,
@@ -98,8 +98,8 @@ st.markdown("""
         * **Left/right check**: an `(L/R mean)` measurement whose two sides disagree (r < 0.5 or means > 20% apart)
           shows a warning — the sides probably do not measure the same thing.
         * **Log-scale Y axis** (Graph → Axis settings): equal % differences look equally large.
-        * **Log-transform** is on by default for SD / CV sheets (skewed values); results are then % differences.
-        * On a CV sheet, measurements with negative values (signed velocity/acceleration, toe clearance) trigger a
+        * **Log-transform** is on by default for Std / IQR / Range sheets (skewed values); results are then % differences.
+        * On a CV sheet (older files), measurements with negative values (signed velocity/acceleration, toe clearance) trigger a
           warning: their CV is not meaningful — use the SD sheet.
 
         ### Step 5: Multivariate profiling (🕸️ Radar Profile tab)
