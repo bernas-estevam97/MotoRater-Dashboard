@@ -32,14 +32,6 @@ MotoRater-Dashboard/
 ├── docs/                            # Statistical and experimental documentation
 │   ├── Info Statistical Analysis.docx
 │   └── Info Statistical Analysis.pdf
-├── archive/                         # Deprecated runner scripts & early prototypes
-│   └── legacy_scripts/
-│       ├── app.py
-│       ├── column_id_map_sub.py
-│       ├── command_permission_macos_linux.txt
-│       ├── run_app.ps1
-│       ├── run_kinematic_analysis.bat
-│       └── run_mac.sh
 ├── scripts/                         # Streamlit page scripts
 │   ├── utils/                       # Shared utility modules
 │   │   ├── __init__.py
@@ -241,3 +233,8 @@ broken left hindpaw toe clearance, ~6% half-length Step Length sessions, run dur
   summary rows in both time-series pages and the converter (keeps numeric-`Time` rows instead of cutting a fixed
   6 or 7 rows); radar averages per animal before per group; m→mm also converts `(m/s^2)` columns; landing-page and
   time-series tutorial text updated.
+* **[2026-12-16]** (`pro-cloud`): ported from `prod_pro` (`811acd3`, `ad8c3ee`, `a3aa551`): collapsible **Find
+  measurements** panel (measurement group, side and result chips, scan of every measurement), **Heatmap** tab
+  (Hedges' g, significance stars, filter chips, show / hide values), measurement groups in Radar and Batch export;
+  `archive/legacy_scripts/` removed. Cloud adaptation: the measurement scan uses 2 workers, as batch export
+  (`N_WORKERS`).

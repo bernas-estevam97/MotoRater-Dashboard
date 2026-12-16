@@ -164,7 +164,6 @@ MotoRater-Dashboard/
 ├── requirements.txt                 # Complete Python dependencies
 ├── PROJECT_STATE.md                 # State tracking & development audit log
 ├── docs/                            # Statistical and experimental documentation
-├── archive/                         # Legacy runner scripts & historical prototypes
 ├── scripts/                         # Streamlit page modules
 │   ├── utils/                       # Shared utilities: stats_engine.py (all statistics), data mappings
 │   ├── intro.py                     # Welcome landing page

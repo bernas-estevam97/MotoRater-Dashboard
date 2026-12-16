@@ -108,6 +108,29 @@ def fmt_p(p) -> str:
     return "<0.0001" if p < 0.0001 else f"{p:.4f}"
 
 
+def hedges_g(m1, v1, n1, m2, v2, n2):
+    """Hedges' g = (mean1 − mean2) / pooled SD × J, with J = 1 − 3 / (4(n1 + n2) − 9).
+    Elementwise on arrays of group means, variances (ddof=1) and counts. NaN when a group has
+    fewer than 2 values or the pooled SD is 0."""
+    m1, v1, n1, m2, v2, n2 = (np.asarray(a, dtype=float) for a in (m1, v1, n1, m2, v2, n2))
+    with np.errstate(divide='ignore', invalid='ignore'):
+        sd = np.sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2))
+        g = (m1 - m2) / sd * (1 - 3 / (4 * (n1 + n2) - 9))
+    return np.where((n1 >= 2) & (n2 >= 2) & (sd > 0), g, np.nan)
+
+
+def group_effect_p(omnibus) -> float:
+    """Smallest p of the group-related terms of an omnibus table (Group, Time × Group, or the
+    progression model's level / rate terms); per-timepoint ANOVAs are all group tests. NaN if none."""
+    if omnibus is None or omnibus.empty or 'p' not in omnibus:
+        return np.nan
+    if 'Source' not in omnibus:
+        return float(omnibus['p'].min())
+    src = omnibus['Source'].astype(str)
+    mask = src.isin(['Group', 'Time × Group']) | src.str.contains(' vs ') | src.str.startswith('Age × ')
+    return float(omnibus.loc[mask, 'p'].min()) if mask.any() else np.nan
+
+
 def label(test: str) -> str:
     return TESTS[test][0]
 
@@ -933,4 +956,10 @@ if __name__ == "__main__":
     assert run_analysis(two[two[TP] == 4], 'welch_t')['comparisons'][CI_LO].notna().all()
     assert run_analysis(df, 'lmm')['comparisons'][CI_HI].notna().all()
     assert p_to_stars(0.00001) == "****" and p_to_stars(0.2) == "ns"
+    # Hedges' g matches pingouin; too few values -> NaN.
+    xa, xb = np.array([3.1, 4.0, 5.2, 4.4, 3.9]), np.array([2.0, 2.9, 3.5, 2.2])
+    g = hedges_g(xa.mean(), xa.var(ddof=1), len(xa), xb.mean(), xb.var(ddof=1), len(xb))
+    assert np.isclose(g, pg.compute_effsize(xa, xb, eftype='hedges'))
+    assert np.isnan(hedges_g(1.0, np.nan, 1, 0.0, 1.0, 5))
+    assert group_effect_p(pd.DataFrame({'Source': ['Time', 'Group'], 'p': [0.001, 0.2]})) == 0.2
     print("stats_engine self-check passed")

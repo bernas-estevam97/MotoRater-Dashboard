@@ -53,3 +53,4 @@ desktop.ini
 *.command
 command_for_mac_os.txt
 other/
+.playwright-mcp/
