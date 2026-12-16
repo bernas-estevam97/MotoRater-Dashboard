@@ -21,11 +21,12 @@ from statsmodels.tools.sm_exceptions import ConvergenceWarning
 
 try:
     from scripts.utils.data_mappings import (MEASUREMENT_GROUPS, OTHERS, apply_facets, column_rename_map,
-                                             measurement_group, measurement_side)
+                                             is_variability_sheet, measurement_group, measurement_side,
+                                             read_parquet_zip)
     from scripts.utils import stats_engine as se
 except ImportError:
     from utils.data_mappings import (MEASUREMENT_GROUPS, OTHERS, apply_facets, column_rename_map,
-                                     measurement_group, measurement_side)
+                                     is_variability_sheet, measurement_group, measurement_side, read_parquet_zip)
     from utils import stats_engine as se
 
 warnings.simplefilter('ignore', ConvergenceWarning)
@@ -57,16 +58,15 @@ def load_data(file_bytes: bytes, filename: str) -> dict:
         finally:
             os.remove(tmp.name)
     if name.endswith(".parquet"):
-        return {"Data": pd.read_parquet(file_io).rename(columns=column_rename_map)}
+        # Named after the file, so an SD / CV sheet is recognised (is_variability_sheet).
+        return {filename[:-len(".parquet")]: pd.read_parquet(file_io).rename(columns=column_rename_map)}
     if name.endswith(".zip"):
-        out = {}
-        with zipfile.ZipFile(file_io, "r") as z:
-            for member in z.namelist():
-                if member.endswith(".parquet"):
-                    with z.open(member) as f:
-                        out[member.split("/")[-1][:-8]] = pd.read_parquet(f).rename(columns=column_rename_map)
-        return out
-    xls = pd.ExcelFile(file_io)
+        return {sheet: df.rename(columns=column_rename_map)
+                for sheet, df in read_parquet_zip(file_bytes, filename).items()}
+    try:
+        xls = pd.ExcelFile(file_io, engine="calamine")   # about 5x faster than openpyxl
+    except Exception:
+        xls = pd.ExcelFile(io.BytesIO(file_bytes))
     return {s: pd.read_excel(xls, sheet_name=s).rename(columns=column_rename_map) for s in xls.sheet_names}
 
 
@@ -104,11 +104,6 @@ def add_lr_means(_data: dict, key: str, enabled: bool) -> dict:
                 new[name] = (pd.to_numeric(df[col], errors='coerce') + pd.to_numeric(df[other], errors='coerce')) / 2
         out[sheet] = df.assign(**new) if new else df
     return out
-
-
-def is_variability_sheet(name: str) -> bool:
-    """Sheets holding SD / CV / variance values (skewed and positive: log-transform by default)."""
-    return bool(re.search(r'\b(std|sd|cv|var|variance)\b', str(name), re.IGNORECASE))
 
 
 def row_key(df: pd.DataFrame, cfg: dict) -> pd.Series:
