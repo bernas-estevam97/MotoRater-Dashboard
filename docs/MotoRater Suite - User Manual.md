@@ -173,8 +173,8 @@ Files from several experiments can be merged with `descriptive_merger_with_renam
 | :--- | :--- |
 | `.xlsx` | Every worksheet becomes a sheet (statistic). |
 | `.h5` / `.hdf5` | Every key in the HDF5 store becomes a sheet. |
-| `.parquet` | One sheet named `Data`. |
-| `.zip` | Every `.parquet` file inside becomes a sheet, named after the file without `.parquet`. |
+| `.parquet` | One sheet, named after the file. |
+| `.zip` | Every `.parquet` file inside becomes a sheet, named after the file. For a ZIP from the converter, `<name>_` is removed, so the sheets are named as in the Excel file. A ZIP inside the ZIP is read too. |
 
 **Required structure.**
 
@@ -325,7 +325,7 @@ Subjects that match no row form an **Unassigned** cohort, and a warning lists th
 
 **Automatic warnings for the measurement.**
 
-- **CV of a measurement that crosses zero.** On a variability sheet (a sheet name containing the word `std`, `sd`, `cv`, `var` or `variance`), negative values mean that the underlying measurement crosses zero. Examples are signed velocity or acceleration components and toe clearance. Their coefficient of variation is not meaningful; use the SD sheet.
+- **CV of a measurement that crosses zero.** On a variability sheet (a sheet name containing the word `std`, `sd`, `cv`, `var` or `variance`, for example `Std` or `Footprint_SD`; with underscores, only the part after the last `_` counts), negative values mean that the underlying measurement crosses zero. Examples are signed velocity or acceleration components and toe clearance. Their coefficient of variation is not meaningful; use the SD sheet.
 - **Left/right disagreement.** For an `(L/R mean)` measurement, the app compares the two sides. If the correlation is r < 0.5, or the means differ by more than 20 %, the sides probably do not measure the same thing (different camera, calibration or floor reference). Analyse each side separately.
 
 **Possible outlier sessions.** For each measurement the app calculates:
@@ -643,7 +643,7 @@ There are two pages with the same functions: one reads Excel files, and one read
 
 For every sheet with a `Time` column, the summary rows of filtered files are removed (Section 4.2), and text columns that are fully numeric are converted to numbers.
 
-Parquet files load up to about 50× faster than Excel files and use less memory. A converted merged file can be uploaded to the Kinematics Analyzer as a `.zip`; each sheet is then named `<name>_<sheet>`.
+Parquet files load up to about 50× faster than Excel files and use less memory. A converted merged file can be uploaded to the Kinematics Analyzer as the `.zip`, without unzipping; the sheets keep their Excel names. If the ZIP holds several merged files with the same sheet names, the sheets are named `<name>_<sheet>`.
 
 ---
 

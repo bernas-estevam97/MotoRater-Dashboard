@@ -1,6 +1,8 @@
 """Canonical column renaming mappings and data formatting helpers for MotoRater."""
 
+import io
 import re
+import zipfile
 from collections import Counter
 
 import pandas as pd
@@ -117,6 +119,32 @@ def trim_footer(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def is_variability_sheet(name) -> bool:
+    """Sheets holding SD / CV / variance values (skewed and positive: log-transform by default).
+    Only the part after the last '_' counts: 'Footprint_SD' is one, 'SD_rats_Mean' (a strain) is not."""
+    return bool(re.search(r'\b(std|sd|cv|var|variance)\b', str(name).split('_')[-1], re.IGNORECASE))
+
+
+def read_parquet_zip(content: bytes, filename: str) -> dict:
+    """ZIP of Parquet files -> {sheet name: DataFrame}. The converter names its files '<name>_<sheet>.parquet'
+    inside '<name>_parquet.zip': '<name>_' is removed, so the sheets are named as in the Excel file. ZIPs inside
+    the ZIP (the download of the cloud converter) are read too; '<name>_' stays when two files share a sheet name."""
+    def parts(data, zip_name):
+        # '(1)' = the browser's suffix for a repeated download.
+        prefix = re.sub(r'_parquet( ?\(\d+\))?\.zip$', '_', zip_name, flags=re.IGNORECASE)
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for member in z.namelist():
+                stem = member.split('/')[-1]
+                if stem.lower().endswith('.parquet'):
+                    full = stem[:-len('.parquet')]
+                    yield full.removeprefix(prefix) or full, full, pd.read_parquet(io.BytesIO(z.read(member)))
+                elif stem.lower().endswith('.zip'):
+                    yield from parts(z.read(member), stem)
+    found = list(parts(content, filename))
+    unique = len({short for short, _, _ in found}) == len(found)
+    return {short if unique else full: df for short, full, df in found}
+
+
 def format_pval(x) -> str:
     """Format a p-value float with scientific precision."""
     if pd.isna(x):
@@ -157,4 +185,22 @@ if __name__ == "__main__":
     assert n["g"] == {"A": 1, "B": 1} and n["s"] == {"L": 1, "R": 1}   # a facet's counts ignore its own choice
     assert apply_facets([True] * 3, tags, {})[0] == [True] * 3
     assert apply_facets([False, True, True], tags, {"g": ["A", "B"]})[0] == [False, True, True]
+    for name, expected in {"Std": True, "SD": True, "CV (%)": True, "merged SD": True, "exp1_Std": True,
+                           "Mean": False, "SD_rats_Mean": False, "Data": False, "Stride": False}.items():
+        assert is_variability_sheet(name) is expected, name
+
+    def make_zip(files):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n, content in files.items():
+                z.writestr(n, content)
+        return buf.getvalue()
+    pq = pd.DataFrame({'Ids': ['a'], 'x': [1.0]}).to_parquet(index=False)
+    exp1, exp2 = (make_zip({f"{e}_Mean.parquet": pq, f"{e}_Std.parquet": pq}) for e in ("exp_1", "exp_2"))
+    assert list(read_parquet_zip(exp1, "exp_1_parquet.zip")) == ["Mean", "Std"]
+    assert list(read_parquet_zip(exp1, "exp_1_parquet (1).zip")) == ["Mean", "Std"]
+    assert list(read_parquet_zip(exp1, "renamed.zip")) == ["exp_1_Mean", "exp_1_Std"]
+    assert list(read_parquet_zip(make_zip({"exp_1_parquet.zip": exp1}), "converted_files_parquet.zip")) == ["Mean", "Std"]
+    assert list(read_parquet_zip(make_zip({"exp_1_parquet.zip": exp1, "exp_2_parquet.zip": exp2}), "c.zip")) == \
+        ["exp_1_Mean", "exp_1_Std", "exp_2_Mean", "exp_2_Std"]
     print("data_mappings self-check passed")
