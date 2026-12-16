@@ -310,7 +310,7 @@ Subjects that match no row form an **Unassigned** cohort, and a warning lists th
 
 ### 5.5 Statistical Analysis tab: data preparation and quality checks
 
-**Selections.** Choose the **sheet** (statistic), the **measurement** (narrow the list with *Find measurements*, section 5.10), the **groups** (2 groups for a two-group comparison, 3 or more for a multi-group analysis) and the **timepoints**. One timepoint gives a cross-sectional test; two or more give a longitudinal analysis.
+**Selections.** Choose the **sheet** (statistic), the **measurement** (pick it in the list below the *Find measurements* panel, section 5.10), the **groups** (2 groups for a two-group comparison, 3 or more for a multi-group analysis) and the **timepoints**. One timepoint gives a cross-sectional test; two or more give a longitudinal analysis.
 
 **Data preparation.** The selected measurement is joined to the group mapping. Values are converted to numbers, and empty values are removed. Trials are then averaged per **subject × group × timepoint**. Cohort, setup and sex are carried along when they exist.
 
@@ -528,46 +528,60 @@ The graph section reruns on its own, so changing a graph option does not recalcu
 
 - The export uses the current groups, timepoints, correction and α. With **Auto**, the recommended test is chosen **separately for each measurement**. With a specific test, that test is used for all measurements.
 - For the progression model, Log-transform follows the sheet type: on for SD/CV sheets.
+- **Measurement groups:** the chips above the list limit it to one or more groups (section 8). The significance filters of *Find measurements* are not applied here on purpose: exporting only the significant measurements would make `p_corr_all_measurements` too lenient.
 - **Primary outcomes:** select only the measurements you planned to test. The column `p_corr_all_measurements` adjusts the raw p-values with the chosen correction across **all comparisons of all selected measurements**. Fewer, pre-chosen outcomes give more power.
 
 ### 5.10 Find measurements (scan and filter)
 
-The **Find measurements** panel sits above the **Measurement** picker of the Statistical Analysis tab. It narrows the list to the measurements worth reading.
+The **Find measurements** panel in the Statistical Analysis tab filters the measurements of the sheet. Click its title to collapse or open it; the filters stay active while it is collapsed. The **Measurement to analyse** list below the panel holds only the matching measurements and shows how many match. Pick one to see its results below.
 
-- **Name contains** works at once, for example `Hip`, `Left` or `Velocity`.
-- **🔎 Scan all measurements** runs the current analysis setup on **every measurement of the sheet**, in parallel. The setup is the groups, timepoints, test (or *Auto*), post-hoc test, correction, α and the progression options. With **Auto**, each measurement gets its own recommended test, as in Batch export.
+**Filter chips.** Each chip shows how many measurements it would give with the other filters that are on.
+
+- No chip selected in a row = that row does not filter.
+- Several chips in the **same** row widen the result (*Angles* or *Distances*). Chips in **different** rows narrow it (*Angles* and *Left*).
+- **Clear all** removes every filter, including the name search.
+
+| Filter | Keeps a measurement when… | Needs a scan |
+| :--- | :--- | :--- |
+| Search name | its name contains the text, for example `Hip` or `Forepaw`. | no |
+| Measurement group | it belongs to a selected group: Heights & clearances, Distances, Angles, Velocities, Accelerations or Others (section 8). | no |
+| Side | it is a left, right or `L/R mean` measurement, or has no side (for example Nose Height). | no |
+| Result: Significant | at least one week has a significant comparison. With 3+ groups, **any** significant pair counts. | yes |
+| Result: higher / lower | 2 groups only: the reference group (first selected) is higher, or lower, than the other group at **every** significant week. | yes |
+| More filters: significant at ≥ N timepoints | at least N weeks have a significant comparison (0 = no filter). With the progression model, N counts the significant level / rate effects. | yes |
+| More filters: significant group effect (model) | the Group or Time × Group term of the Model effects table is significant (the level / rate terms for the progression model; the per-week ANOVA for 3+ groups at one timepoint). | yes |
+
+**🔎 Scan all measurements** runs the current analysis setup on **every measurement of the sheet**, in parallel. The setup is the groups, timepoints, test (or *Auto*), post-hoc test, correction, α and the progression options. With **Auto**, each measurement gets its own recommended test, as in Batch export.
+
 - p-values are corrected **within each measurement only**, as on the Multiple comparisons tab. Measurements stay independent of each other. To correct across measurements, use `p_corr_all_measurements` from Batch export.
-- A scan is kept for the session. If you change the sheet, groups, timepoints, excluded animals or the setup, scan again. Repeating a scan you already ran is instant.
+- A scan is kept for the session. If you change the sheet, groups, timepoints, excluded animals or the setup, scan again. Going back to a setup you already scanned is instant.
 
-**Filters (after a scan).**
+After a scan, the measurements with the most significant weeks come first in the list. The weeks, p-values and test of the chosen measurement are shown in its graph and tables below; the Heatmap tab (section 5.11) shows all measurements at every week.
 
-| Filter | Keeps a measurement when… |
-| :--- | :--- |
-| Significant at ≥ N timepoints | at least N weeks have a significant comparison (default 1; 0 turns the filter off). With 3+ groups, a week counts when **any** pair is significant. With the progression model, N counts the significant level / rate effects. |
-| Significant at week | that week has a significant comparison (not for the progression model). |
-| Direction of significant results | 2 groups only: the reference group (first selected) is higher, or lower, than the other group at **every** significant week. |
-| Significant group effect (model) | the Group or Time × Group term of the Model effects table is significant (the level / rate terms for the progression model; the per-week ANOVA for 3+ groups at one timepoint). |
-
-The line under the panel shows how many measurements match. **Scan results** lists, for every measurement, the test used, the significant weeks, the direction, the group-effect p and the smallest adjusted p. When no measurement matches, the full list is shown and a warning appears.
+When no measurement matches the filters, the last open measurement stays in the list.
 
 ### 5.11 Heatmap tab
 
 The heatmap shows the size and direction of the difference between **two groups** for every measurement of **one sheet** at every week.
 
-- Select the sheet, the **Group of interest**, the group it is **Compared to**, the timepoints and the measurements. **⇄** swaps the two groups.
+- Select the sheet, the **Group of interest**, the group it is **Compared to**, the timepoints and the measurements. **⇄** swaps the two groups; a *higher* or *lower* chip is swapped too, so the same measurements stay.
+- **Filter chips** choose the rows, as in *Find measurements* (section 5.10): **Measurement group**, **Side** and, after **✱ Add significance stars**, **Result** (significant, group of interest higher, or lower). Click a chip to select it and click it again to remove it. The heatmap has its own chips: filters set in the Statistical Analysis tab do not change it.
+- The **Measurements** list shows how many measurements match. Remove single measurements there.
+- Rows are ordered by measurement group, with the group name on the left.
 - Each cell is **Hedges' g** = (group of interest − compared group) / pooled SD, multiplied by the small-sample correction J = 1 − 3 / (4(n₁ + n₂) − 9). It is computed on **per-animal means** (trials averaged first, as in the statistics).
 - **Blue = lower in the group of interest, red = higher.** The colours never change: swap the groups to read the heatmap the other way round.
 - Typical sizes: 0.2 small, 0.5 medium, 0.8 large. **Colour limit (± g)** (default 2) sets where the colour is darkest, so one very large effect does not wash out the others.
+- **Show g values** (directly above the graph) shows or hides the numbers in the cells. The colours and the significance stars always stay, and hovering over a cell still shows its value.
 - **Grey cells:** a group has fewer than 2 animals at that week, or no spread, so g cannot be computed.
 - **✱ Add significance stars** runs the scan of section 5.10 for these two groups and weeks, using the setup of the Statistical Analysis tab. Significant cells then show `*` to `****` (corrected within each measurement). A matching scan already run in the Statistical Analysis tab is reused without waiting. The progression model tests level and rate, not single weeks, so it gives no per-week stars.
-- Hover over a cell to see both group means, n and the adjusted p. **Download table (CSV)** saves g, n, means and p-values.
+- Hover over a cell to see both group means, n and the adjusted p. **Download table (CSV)** saves the measurement group, g, n, means and p-values.
 - Hedges' g is descriptive and does not use the repeated-measures model. The stars come from the selected test.
 
 ### 5.12 Radar Profile tab
 
 The radar chart shows a multivariate "fingerprint" of each group at **one timepoint**.
 
-- Select a sheet, **at least 3 measurements**, the groups and one timepoint.
+- Select a sheet, **at least 3 measurements**, the groups and one timepoint. The **Measurement groups** chips shorten the list of measurements.
 - Each axis is one measurement. Each coloured polygon is one group.
 - Values are averaged per **animal** first and then per group, as in the statistics. Animals with more trials therefore do not count more.
 - **Normalize (proportional to maximum):** each measurement is divided by its highest group mean, so the highest group reaches 1.0 and the ratios between groups are kept. This puts degrees and metres on one scale. Normalization is meaningful only for measurements with positive values.
@@ -636,6 +650,8 @@ Parquet files load up to about 50× faster than Excel files and use less memory.
 ## 8. Measurement dictionary
 
 Units are those shown with *Distance units = Meters*. With *Millimeters*, `(m)`, `(m/s)` and `(m/s²)` become `(mm)`, `(mm/s)` and `(mm/s²)`. Left/Right refer to the side of the animal. The "right view" camera image is upside down; filtering v2 corrects this.
+
+The filters use the same groups: **Heights & clearances** (8.1), **Distances** (8.2), **Angles** (8.3), and **Velocities** and **Accelerations** (8.4). The group is read from the measurement name. Names that are not recognised go to **Others**. *Head Rotation* is also listed under Others for now.
 
 ### 8.1 Heights and clearances (vertical position above the floor)
 

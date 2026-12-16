@@ -60,8 +60,10 @@ st.markdown("""
            IDs without a group or timepoint.
 
         ### Step 4: Statistical analysis (🧮 Statistical Analysis tab)
-        1. Pick the sheet, the measurement, the **groups** (2 for a two-group comparison, 3+ for multi-group; the first
+        1. Pick the sheet, the **groups** (2 for a two-group comparison, 3+ for multi-group; the first
            group selected is the reference, "Group A") and the **timepoints** (1 = cross-sectional, 2+ = longitudinal).
+           In **Find measurements**, narrow the list with the chips (group, side, significance after a scan), then
+           pick the **Measurement to analyse** below it. Click the panel title to collapse it.
         2. The header cards show subjects, groups, timepoints, residual normality and design balance at a glance.
         3. In **Analysis setup**, choose like in GraphPad Prism:
             * **Statistical test** — *Auto* (default) uses the recommended test for every measurement; or pick one

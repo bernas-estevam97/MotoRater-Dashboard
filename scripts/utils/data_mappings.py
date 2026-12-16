@@ -1,5 +1,8 @@
 """Canonical column renaming mappings and data formatting helpers for MotoRater."""
 
+import re
+from collections import Counter
+
 import pandas as pd
 
 # Standardized column name normalization map
@@ -57,6 +60,43 @@ def get_column_rename_map() -> dict:
     return column_rename_map.copy()
 
 
+# Measurement groups for the filters: the first pattern found in the name wins. Order = display order.
+OTHERS = "Others"
+MEASUREMENT_GROUPS = {
+    "Heights & clearances": r"height|clearance|paw drag",
+    "Distances": r"step width|step length|protraction|distance",
+    "Angles": r"angle|\(º\)",
+    "Velocities": r"\bv[xy]\b|speed|velocity|m/s\)",
+    "Accelerations": r"\ba[xy]\b|\|acc\||acceleration|m/s(²|\^2)",
+    # Head Rotation matches nothing on purpose (Others) until its formula is confirmed in the calculation
+    # script. To move it, add "|head rotation" to the right group.
+}
+
+
+def measurement_group(name) -> str:
+    """Group of a measurement from its column name; unrecognised names go to 'Others'."""
+    return next((g for g, pattern in MEASUREMENT_GROUPS.items() if re.search(pattern, str(name), re.IGNORECASE)),
+                OTHERS)
+
+
+def measurement_side(name) -> str:
+    """'Left', 'Right', 'L/R mean' or 'No side' (e.g. Nose Height, Step Width)."""
+    return next((s for s in ("L/R mean", "Left", "Right") if s in str(name)), "No side")
+
+
+def apply_facets(base, tags, chosen):
+    """Faceted filter. base: bool per row (other filters). tags: facet -> set of values per row.
+    chosen: facet -> selected values (empty = no filter). Values of one facet widen the result (or),
+    facets narrow it (and). Returns (bool per row, facet -> Counter of rows per value); the counts of a
+    facet ignore its own selection, so they say what each value would give."""
+    hit = {f: [not chosen.get(f) or not row.isdisjoint(chosen[f]) for row in rows] for f, rows in tags.items()}
+    keep = [bool(b) and all(hit[f][i] for f in tags) for i, b in enumerate(base)]
+    counts = {f: Counter(v for i, row in enumerate(rows) if base[i] and all(hit[o][i] for o in tags if o != f)
+                         for v in row)
+              for f, rows in tags.items()}
+    return keep, counts
+
+
 def trim_footer(df: pd.DataFrame) -> pd.DataFrame:
     """Drop the summary block that the filtering scripts write under the Kinematics frames
     (blank row, 'Time Duration', Mean/Std/Median/Min/Max/Max_Normalized_Mean/CV, 'Height Window').
@@ -98,4 +138,23 @@ if __name__ == "__main__":
     out = trim_footer(raw)
     assert len(out) == 3 and out['Time'].dtype.kind == 'f', out
     assert trim_footer(out) is out
+    # Measurement groups: names with and without unit, mm, m/s^2, '... Paw ...' and L/R mean variants.
+    for name, group in {
+        "Toe Clearance Forepaw (Left) (m)": "Heights & clearances", "Tail Tip Height (mm)": "Heights & clearances",
+        "Front Paw Drag (Left)": "Heights & clearances", "Step Width (Hind) (m)": "Distances",
+        "Protraction/Retraction (L/R mean) (m)": "Distances", "Ankle Angle (Left)": "Angles",
+        "Tail Angle (Side View) (º)": "Angles", "Front Right Vx (m/s)": "Velocities",
+        "Hind L/R mean Paw Speed (mm/s)": "Velocities", "Front Right Paw Ax (m/s^2)": "Accelerations",
+        "Hind Left |Acc| (mm/s²)": "Accelerations", "Head Rotation": "Others", "Something new": "Others",
+    }.items():
+        assert measurement_group(name) == group, (name, measurement_group(name))
+    assert [measurement_side(n) for n in ("Hip Angle (Left) (º)", "Front Right Vx (m/s)",
+                                          "Hip Angle (L/R mean) (º)", "Nose Height (m)")] == \
+        ["Left", "Right", "L/R mean", "No side"]
+    tags = {"g": [{"A"}, {"A"}, {"B"}], "s": [{"L"}, {"R"}, {"L"}]}
+    keep, n = apply_facets([True] * 3, tags, {"g": ["A"], "s": ["L"]})
+    assert keep == [True, False, False]
+    assert n["g"] == {"A": 1, "B": 1} and n["s"] == {"L": 1, "R": 1}   # a facet's counts ignore its own choice
+    assert apply_facets([True] * 3, tags, {})[0] == [True] * 3
+    assert apply_facets([False, True, True], tags, {"g": ["A", "B"]})[0] == [False, True, True]
     print("data_mappings self-check passed")
