@@ -14,3 +14,4 @@ python-calamine>=0.6.2,<1
 tables>=3.11,<4
 pyarrow>=23,<27
 psutil>=7,<8
+pywebview>=6.2,<7

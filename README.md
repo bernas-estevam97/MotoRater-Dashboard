@@ -77,6 +77,9 @@ Place the repository folder onto your local machine (from the `dev` branch) and 
   * If no environment is found, automatically installs an isolated, portable Python 3.12 environment, verifies all dependencies, and launches the app.
 * **`Update_Launch_App.bat` (Daily Use)**
   * Asks (auto-skips after 5 s) whether to check GitHub for updates, then starts `Launch_Dashboard.bat`.
+* **`Launch_Desktop.bat` (Desktop Window)**
+  * Opens the dashboard in its own window instead of the browser; closing the window stops the app. Run
+    `Launch_Dashboard.bat` once first if Python is not set up yet. Missing packages are installed automatically.
 * **`Updater.bat` (Standalone Updater)**
   * Downloads the branch set in `BRANCH` (default `prod_pro`), verifies the archive before touching any file, and
     flags a dependency refresh when `requirements.txt` changed — `Launch_Dashboard.bat` then re-installs dependencies
@@ -160,6 +163,8 @@ MotoRater-Dashboard/
 ├── main.py                          # Application entrypoint & navigation router
 ├── requirements.txt                 # Complete Python dependencies
 ├── Launch_Dashboard.bat             # Windows launcher (smart venv detection)
+├── Launch_Desktop.bat               # Windows launcher: own window instead of the browser
+├── desktop.py                       # Desktop window (pywebview) around the Streamlit app
 ├── Update_Launch_App.bat            # Windows update & launch script
 ├── Updater.bat                      # Standalone background updater
 ├── Launch_Dashboard.command         # macOS automated launcher

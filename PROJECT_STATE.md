@@ -24,6 +24,8 @@ MotoRater-Dashboard/
 ├── main.py                          # Streamlit navigation entrypoint (st.navigation)
 ├── requirements.txt                 # Complete Python dependencies (synchronized with all features)
 ├── Launch_Dashboard.bat             # Upgraded Windows launcher (smart venv detection + portable fallback)
+├── Launch_Desktop.bat               # Windows launcher: own window instead of the browser
+├── desktop.py                       # Desktop window (pywebview) around the Streamlit app
 ├── Update_Launch_App.bat            # Upgraded Windows daily launcher (GitHub update check + launcher)
 ├── Updater.bat                      # Windows standalone updater script
 ├── Launch_Dashboard.command         # Upgraded macOS automated launcher (bash)
@@ -242,3 +244,7 @@ broken left hindpaw toe clearance, ~6% half-length Step Length sessions, run dur
   rows; previously the Excel page cut 7 rows, the Parquet page 6 and the converter 7 only for a lowercase
   `kinematics` sheet, while v1/v2 files have 9/10 rows); radar averages per animal before per group; m→mm also
   converts `(m/s^2)` columns; landing-page and time-series tutorial text updated.
+* **[2026-12-16]** (`prod_pro`): desktop window added (`desktop.py`, `Launch_Desktop.bat`, `pywebview`). It starts
+  Streamlit on a free local port, shows it with WebView2 and stops it, workers included, when the window closes. Not
+  for `pro-cloud`. Spread sheets (Std, IQR, P5-P95 Range) are recognised with or without a name prefix; converter ZIPs
+  keep the Excel sheet names; the Kinematics page reads Excel with calamine.
