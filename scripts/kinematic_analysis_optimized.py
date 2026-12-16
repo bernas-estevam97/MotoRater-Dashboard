@@ -60,7 +60,7 @@ def load_data(file_bytes: bytes, filename: str) -> dict:
         finally:
             os.remove(tmp.name)
     if name.endswith(".parquet"):
-        # Named after the file, so an SD / CV sheet is recognised (is_variability_sheet).
+        # Named after the file, so a spread sheet (Std, IQR...) is recognised (is_variability_sheet).
         return {filename[:-len(".parquet")]: pd.read_parquet(file_io).rename(columns=column_rename_map)}
     if name.endswith(".zip"):
         return {sheet: df.rename(columns=column_rename_map)
@@ -1102,7 +1102,7 @@ def analysis_tab():
             log_y = p1.checkbox(
                 "Log-transform", value=positive and is_variability_sheet(plot_sheet), disabled=not positive,
                 key=f"log_y_{plot_sheet}",
-                help="Recommended for SD / CV sheets (skewed, positive). Differences are then reported as % "
+                help="Recommended for Std / IQR / Range sheets (skewed, positive). Differences are then reported as % "
                      "differences. Not available when values are zero or negative.") and positive
             if se.COHORT in final_df.columns:
                 n_coh = final_df[se.COHORT].nunique()

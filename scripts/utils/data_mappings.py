@@ -120,9 +120,10 @@ def trim_footer(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def is_variability_sheet(name) -> bool:
-    """Sheets holding SD / CV / variance values (skewed and positive: log-transform by default).
+    """Sheets holding within-recording spread: Std, IQR, P5-P95 Range (also CV, variance). These values are
+    skewed and positive, so the progression model log-transforms them by default.
     Only the part after the last '_' counts: 'Footprint_SD' is one, 'SD_rats_Mean' (a strain) is not."""
-    return bool(re.search(r'\b(std|sd|cv|var|variance)\b', str(name).split('_')[-1], re.IGNORECASE))
+    return bool(re.search(r'\b(std|sd|iqr|range|cv|var|variance)\b', str(name).split('_')[-1], re.IGNORECASE))
 
 
 def read_parquet_zip(content: bytes, filename: str) -> dict:
@@ -185,7 +186,8 @@ if __name__ == "__main__":
     assert n["g"] == {"A": 1, "B": 1} and n["s"] == {"L": 1, "R": 1}   # a facet's counts ignore its own choice
     assert apply_facets([True] * 3, tags, {})[0] == [True] * 3
     assert apply_facets([False, True, True], tags, {"g": ["A", "B"]})[0] == [False, True, True]
-    for name, expected in {"Std": True, "SD": True, "CV (%)": True, "merged SD": True, "exp1_Std": True,
+    for name, expected in {"Std": True, "P5-P95 Range": True, "IQR": True, "P5_P95_Range": True, "exp1_IQR": True,
+                           "Median": False, "Time Duration": False, "Max": False, "Min": False, "SD": True, "CV (%)": True, "merged SD": True, "exp1_Std": True,
                            "Mean": False, "SD_rats_Mean": False, "Data": False, "Stride": False}.items():
         assert is_variability_sheet(name) is expected, name
 
