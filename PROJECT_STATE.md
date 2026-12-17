@@ -13,7 +13,7 @@ MotoRater Dashboard is a Streamlit-based suite designed for the visualization, a
 
 The codebase now operates in a unified **dual-mode architecture**:
 1. **Streamlit Cloud Deployment:** A cloud-hosted environment (running headless on Linux) launched via `main.py` and `st.navigation`, with automatic headless detection that defaults to standard browser-based file uploaders (`st.file_uploader`).
-2. **Local Standalone Deployment:** A portable or venv-based setup for workstations on Windows and macOS, launched via automated batch scripts (`Launch_Dashboard.bat`, `Update_Launch_App.bat`, `Launch_Dashboard.command`) with smart environment detection (utilizing existing `venv\` or portable `python_env\`), native desktop folder picking, and full dependency verification.
+2. **Local Standalone Deployment:** A portable or venv-based setup for workstations on Windows and macOS, launched via automated batch scripts (`Launch_Dashboard.bat`, `Launch_Desktop.bat`, `Updater.bat`, `Launch_Dashboard.command`, plus an Inno Setup installer) with smart environment detection (utilizing existing `venv\` or portable `python_env\`), native desktop folder picking, and full dependency verification.
 
 ---
 
@@ -25,11 +25,10 @@ MotoRater-Dashboard/
 ├── requirements.txt                 # Complete Python dependencies (synchronized with all features)
 ├── Launch_Dashboard.bat             # Upgraded Windows launcher (smart venv detection + portable fallback)
 ├── Launch_Desktop.bat               # Windows launcher: own window instead of the browser
+├── installer/MotoRater.iss          # Inno Setup script for the Windows installer
 ├── desktop.py                       # Desktop window (pywebview) around the Streamlit app
-├── Update_Launch_App.bat            # Upgraded Windows daily launcher (GitHub update check + launcher)
 ├── Updater.bat                      # Windows standalone updater script
 ├── Launch_Dashboard.command         # Upgraded macOS automated launcher (bash)
-├── command_for_mac_os.txt           # Helper command note for macOS terminal permissions
 ├── README.md                        # Project documentation and quick-start guide
 ├── LICENSE                          # GNU General Public License v3.0
 ├── PROJECT_STATE.md                 # Active state tracker and audit log
@@ -59,7 +58,6 @@ MotoRater-Dashboard/
 │   ├── time_series_analysis_parquet.py  # Time-series analysis (Dual-mode: Parquet & HDF5)
 │   ├── convert_to_parquet.py        # Converter utility (Excel -> Parquet / HDF5)
 │   ├── kinematic_analysis_optimized.py  # High-performance longitudinal analysis engine
-│   └── kinematic_analysis.py        # Proxy / alias forwarding to optimized engine
 └── venv/                            # Local virtual environment (Python 3.12.7 with full dependencies)
 ```
 
@@ -248,3 +246,8 @@ broken left hindpaw toe clearance, ~6% half-length Step Length sessions, run dur
   Streamlit on a free local port, shows it with WebView2 and stops it, workers included, when the window closes. Not
   for `pro-cloud`. Spread sheets (Std, IQR, P5-P95 Range) are recognised with or without a name prefix; converter ZIPs
   keep the Excel sheet names; the Kinematics page reads Excel with calamine.
+* **[2026-12-17]** (`prod_pro`): Windows installer (`installer/MotoRater.iss`, Inno Setup 6): per-user install to
+  `%LOCALAPPDATA%\Programs\MotoRater`, shortcuts with `motorater.ico`, first launch installs Python through
+  `Launch_Dashboard.bat /setup` (new flag, called by `Launch_Desktop.bat`). `desktop.py` sets the window/taskbar icon
+  and an AppUserModelID. `Update_Launch_App.bat` removed: the Update shortcut (`Updater.bat`) replaces it. Also removed `command_for_mac_os.txt` (README has the `chmod` step) and the
+  unused proxy `scripts/kinematic_analysis.py`.

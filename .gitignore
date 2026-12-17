@@ -48,3 +48,5 @@ MotoRater-Dashboard-*/
 Thumbs.db
 desktop.ini
 .playwright-mcp/
+# --- Inno Setup build output ---
+installer/Output/

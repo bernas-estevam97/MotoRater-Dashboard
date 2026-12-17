@@ -75,11 +75,13 @@ Place the repository folder onto your local machine (from the `dev` branch) and 
 * **`Launch_Dashboard.bat` (First Run & General Launch)**
   * Automatically detects if a virtual environment (`venv`) already exists.
   * If no environment is found, automatically installs an isolated, portable Python 3.12 environment, verifies all dependencies, and launches the app.
-* **`Update_Launch_App.bat` (Daily Use)**
-  * Asks (auto-skips after 5 s) whether to check GitHub for updates, then starts `Launch_Dashboard.bat`.
+  * `Launch_Dashboard.bat /setup` only installs Python and the packages, without starting the app.
 * **`Launch_Desktop.bat` (Desktop Window)**
-  * Opens the dashboard in its own window instead of the browser; closing the window stops the app. Run
-    `Launch_Dashboard.bat` once first if Python is not set up yet. Missing packages are installed automatically.
+  * Opens the dashboard in its own window instead of the browser; closing the window stops the app. On the first
+    run it installs Python (via `Launch_Dashboard.bat /setup`). Missing packages are installed automatically.
+* **Windows installer (`installer\MotoRater.iss`)**
+  * Compile it with Inno Setup 6 to get `installer\Output\MotoRater-Setup.exe`: a per-user install (no admin) with
+    Start Menu / desktop shortcuts to `Launch_Desktop.bat` and `Updater.bat`, using `motorater.ico`.
 * **`Updater.bat` (Standalone Updater)**
   * Downloads the branch set in `BRANCH` (default `prod_pro`), verifies the archive before touching any file, and
     flags a dependency refresh when `requirements.txt` changed — `Launch_Dashboard.bat` then re-installs dependencies
@@ -164,8 +166,8 @@ MotoRater-Dashboard/
 ├── requirements.txt                 # Complete Python dependencies
 ├── Launch_Dashboard.bat             # Windows launcher (smart venv detection)
 ├── Launch_Desktop.bat               # Windows launcher: own window instead of the browser
+├── installer/MotoRater.iss          # Inno Setup script for the Windows installer
 ├── desktop.py                       # Desktop window (pywebview) around the Streamlit app
-├── Update_Launch_App.bat            # Windows update & launch script
 ├── Updater.bat                      # Standalone background updater
 ├── Launch_Dashboard.command         # macOS automated launcher
 ├── PROJECT_STATE.md                 # State tracking & development audit log
@@ -181,7 +183,6 @@ MotoRater-Dashboard/
 │   ├── time_series_analysis_parquet.py  # Time-series analysis (Parquet / HDF5)
 │   ├── convert_to_parquet.py        # Batch format converter
 │   ├── kinematic_analysis_optimized.py  # High-performance kinematics engine
-│   └── kinematic_analysis.py        # Proxy alias to optimized engine
 └── venv/                            # Local virtual environment
 ```
 

@@ -57,7 +57,43 @@ def stop_server(server):
             pass
 
 
+APP_ID = "MotoRater.Dashboard"   # must match AppUserModelID of the installer's shortcuts
+
+
+def set_app_id():
+    """Own taskbar group, so Windows shows our icon instead of pythonw's."""
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+
+
+def set_window_icon(title):
+    """pywebview ignores icon= on Windows: set motorater.ico on the window with the Win32 API."""
+    ico = APP_DIR / "motorater.ico"
+    if sys.platform != "win32" or not ico.exists():
+        return
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    user32.FindWindowW.restype = wintypes.HWND
+    user32.LoadImageW.restype = wintypes.HANDLE
+    user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    for _ in range(50):   # the window may not exist yet when webview.start calls us
+        hwnd = user32.FindWindowW(None, title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    else:
+        return
+    for which, size in ((1, 256), (0, 16)):   # ICON_BIG (taskbar, Alt+Tab), ICON_SMALL (title bar)
+        h = user32.LoadImageW(None, str(ico), 1, size, size, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+        if h:
+            user32.SendMessageW(hwnd, 0x80, which, h)   # WM_SETICON
+
+
 def main():
+    set_app_id()
     port = free_port()
     url = f"http://127.0.0.1:{port}"
     with open(LOG, "w", encoding="utf-8") as log:
@@ -70,6 +106,7 @@ def main():
             window.events.closed += lambda: closed.append(True)
 
             def show_app():
+                set_window_icon(window.title)
                 ready = wait_ready(server, url)
                 if closed:
                     return

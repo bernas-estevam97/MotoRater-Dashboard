@@ -7,14 +7,15 @@ REM    Uses venv\ or the portable python_env\ that Launch_Dashboard.bat installs
 REM ==========================================
 pushd "%~dp0"
 
+REM --- First run: install the portable Python with Launch_Dashboard.bat's setup ---
+if not exist "python_env\.installed" if not exist "venv\Scripts\python.exe" (
+    call "Launch_Dashboard.bat" /setup || goto :fail
+)
+
 set "PY="
 if exist "python_env\.installed" set "PY=python_env"
 if exist "venv\Scripts\python.exe" set "PY=venv\Scripts"
-if not defined PY (
-    echo Python is not installed for the dashboard yet.
-    echo Run Launch_Dashboard.bat once, then start this file again.
-    goto :fail
-)
+if not defined PY goto :fail
 
 REM --- Install dependencies when an update changed them or the desktop packages are missing ---
 set "INSTALL=0"

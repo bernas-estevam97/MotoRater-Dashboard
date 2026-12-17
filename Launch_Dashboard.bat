@@ -104,6 +104,9 @@ if exist ".deps_outdated" (
     del "%LOG%" 2>nul
 )
 
+REM /setup = only prepare Python (used by Launch_Desktop.bat), do not start the browser version
+if /i "%~1"=="/setup" ( popd & exit /b 0 )
+
 echo [System] Launching MotoRater Dashboard - your browser will open shortly.
 echo [System] Close this window to stop the dashboard.
 "%PYTHON_EXE%" -m streamlit run main.py --browser.gatherUsageStats false

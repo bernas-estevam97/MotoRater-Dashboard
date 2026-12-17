@@ -7,7 +7,7 @@ pushd "%~dp0"
 REM ==========================================
 REM    MOTO-RATER DASHBOARD UPDATER
 REM    Usage: Updater.bat           (interactive)
-REM           Updater.bat /silent   (no prompts, used by Update_Launch_App.bat)
+REM           Updater.bat /silent   (no prompts, used by Launch_Dashboard.bat when app files are missing)
 REM ==========================================
 
 REM --- Configuration: GitHub branch this installation follows ---
